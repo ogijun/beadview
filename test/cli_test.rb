@@ -86,13 +86,35 @@ class CLITest < Minitest::Test
 
   def run_cli(argv = [], bd: fake_bd, gh: FakeGh.new)
     out = StringIO.new
-    code = Beadview::CLI.run(argv, bd: bd, gh: gh, repo_paths: @paths, cache: Beadview::HistoryCache::NONE, now: NOW, out: out)
+    code = Beadview::CLI.run(argv, bd: bd, gh: gh, repo_paths: @paths, cache: Beadview::HistoryCache::NONE,
+                             result_cache: Beadview::ResultCache::NONE, now: NOW, out: out)
     [code, out.string]
   end
 
   def bd_with_notes(id, notes)
-    list = fixture_json("list_all.json").map { _1["id"] == id ? _1.merge("notes" => notes) : _1 }
+    bd_with(id, "notes" => notes)
+  end
+
+  def bd_with(id, attrs)
+    list = fixture_json("list_all.json").map { _1["id"] == id ? _1.merge(attrs) : _1 }
     fake_bd.tap { |bd| bd.define_singleton_method(:list_all) { |_path| list } }
+  end
+
+  # 決定（decision）は作業の記録ではないので、最近閉じたものには既定で出さない
+  def test_closed_decisions_are_hidden_by_default
+    bd = bd_with("tw-2", "issue_type" => "decision")
+    _, text = run_cli(["--repo", "a"], bd: bd)
+    _, json = run_cli(["--repo", "a", "--json"], bd: bd)
+
+    refute_match(/称号の判定/, text)
+    assert_empty JSON.parse(json)["repos"].first["closed"]
+  end
+
+  def test_decisions_option_shows_closed_decisions
+    bd = bd_with("tw-2", "issue_type" => "decision")
+    _, text = run_cli(["--repo", "a", "--decisions"], bd: bd)
+
+    assert_match(/称号の判定/, text)
   end
 
   def run_cached(*argv, bd:, gh: FakeGh.new, now: NOW)
@@ -239,7 +261,7 @@ class CLITest < Minitest::Test
     out = StringIO.new
     started = Time.now
     Beadview::CLI.run(["--repo", "a"], bd: fake_bd, gh: gh, gh_timeout: 0.1, repo_paths: @paths,
-                                       cache: Beadview::HistoryCache::NONE, now: NOW, out: out)
+                                       cache: Beadview::HistoryCache::NONE, result_cache: Beadview::ResultCache::NONE, now: NOW, out: out)
 
     assert_operator Time.now - started, :<, 2
     assert_match(/^a: gh が 0.1 秒で返りませんでした/, out.string)
@@ -347,7 +369,7 @@ class CLITest < Minitest::Test
   def test_missing_ghq_is_reported_without_backtrace
     missing = ->(_argv) { raise Errno::ENOENT, "ghq" }
     out = StringIO.new
-    code = Beadview::CLI.run([], bd: fake_bd, runner: missing, cache: Beadview::HistoryCache::NONE, now: NOW, out: out)
+    code = Beadview::CLI.run([], bd: fake_bd, runner: missing, cache: Beadview::HistoryCache::NONE, result_cache: Beadview::ResultCache::NONE, now: NOW, out: out)
 
     assert_equal 2, code
     assert_includes out.string, "ghq"

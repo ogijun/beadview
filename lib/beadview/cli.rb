@@ -23,7 +23,7 @@ module Beadview
       repos = select_repos(Repos.from_paths(paths: paths), opts[:repos])
 
       views = repos.map do |repo|
-        Thread.new { view_for(repo, bd: bd, gh: gh, gh_timeout: gh_timeout, cache: cache, result_cache: result_cache, now: now, days: opts[:days]) }
+        Thread.new { view_for(repo, bd: bd, gh: gh, gh_timeout: gh_timeout, cache: cache, result_cache: result_cache, now: now, days: opts[:days], decisions: opts[:decisions]) }
       end.map(&:value)
       out.write(opts[:json] ? Render.json(views: views, now: now, days: opts[:days]) + "\n" : Render.text(views: views, now: now, days: opts[:days], pr: !gh.nil?))
       views.any? && views.all?(&:error) ? 1 : 0
@@ -42,7 +42,7 @@ module Beadview
       repos.select { names.include?(_1.name) }
     end
 
-    def view_for(repo, bd:, gh:, gh_timeout:, cache:, result_cache:, now:, days:)
+    def view_for(repo, bd:, gh:, gh_timeout:, cache:, result_cache:, now:, days:, decisions: false)
       pulls = Thread.new { pulls_for(repo, gh, gh_timeout, result_cache, now) } # 通信待ちを bd の呼び出しと重ねる。例外は中で捕まえる
       issues, ready, events = result_cache.beads(repo.path, now) do
         [bd.list_all(repo.path), bd.ready(repo.path), bd.events(repo.path)]
@@ -53,7 +53,7 @@ module Beadview
       prs, pr_error = pulls.value
       Snapshot.build(repo: repo, issues: issues, ready: ready, since_by_id: since_by_id,
                      closers: Timeline.closers(events: events || []), now: now, days: days,
-                     prs: prs, pr_error: pr_error)
+                     prs: prs, pr_error: pr_error, decisions: decisions)
     rescue *REPO_ERRORS => e
       Snapshot.failed(repo: repo, message: e.message.lines.first.to_s.strip)
     end
@@ -87,6 +87,7 @@ module Beadview
         o.banner = "#{BANNER}\n\nusage: beadview [options]"
         o.on("--days N", Integer, "最近閉じたものを何日さかのぼるか（既定 3）") { opts[:days] = _1 }
         o.on("--repo NAME", "リポジトリ名で絞る（複数可）") { opts[:repos] << _1 }
+        o.on("--decisions", "決定（decision）も最近閉じたものに出す") { opts[:decisions] = true }
         o.on("--json", "JSON で出す") { opts[:json] = true }
         o.on("--no-cache", "bd と gh のキャッシュを使わない") { opts[:no_cache] = true }
         o.on("--no-pr", "gh で PR の状態を引かない（オフラインのとき）") { opts[:no_pr] = true }
