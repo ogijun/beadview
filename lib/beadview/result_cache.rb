@@ -26,17 +26,19 @@ module Beadview
       value
     end
 
+    # bead に PR 番号が書き足されたら引き直せるよう、bd と同じ manifest もキーに含める
     def pulls(repo_path, now)
+      key = manifest_digest(repo_path)
       path = file_for(repo_path, "gh-")
       entry = fresh_entry(path, now, GH_TTL)
-      if entry
+      if entry && entry["key"] == key
         return entry["value"].to_h do |number, state|
           [number, PullRequest.new(number: number, state: state.to_sym)]
         end
       end
 
       value = yield
-      save(path, { "at" => now.to_f, "value" => value.map { |number, pr| [number, pr.state.to_s] } })
+      save(path, { "at" => now.to_f, "key" => key, "value" => value.map { |number, pr| [number, pr.state.to_s] } })
       value
     end
 

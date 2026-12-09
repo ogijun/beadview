@@ -177,6 +177,20 @@ class CLITest < Minitest::Test
     assert_equal 6, bd.snapshot_calls.size
   end
 
+  # bead に新しい PR 番号を書いたら、5分待たずに gh を引き直す
+  def test_gh_cache_refetches_when_beads_change
+    bd = bd_with_notes("tw-1", "PR #261")
+    gh = FakeGh.new(prs: { 261 => Beadview::PullRequest.new(number: 261, state: :merged) })
+    write_manifest("first")
+    run_cached(bd: bd, gh: gh)
+    run_cached(bd: bd, gh: gh)
+    assert_equal 1, gh.calls.size
+
+    write_manifest("second")
+    run_cached(bd: bd, gh: gh)
+    assert_equal 2, gh.calls.size
+  end
+
   def test_no_cache_bypasses_reads_and_writes
     bd = fake_bd
     gh = FakeGh.new
