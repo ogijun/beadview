@@ -11,7 +11,7 @@ beadview                      # ghq list で見つかる .beads/ を持つリポ
 beadview --repo team_wiki     # 絞る（複数可）
 beadview --days 7             # 最近閉じたものを7日分
 beadview --json               # JSON で出す
-beadview --no-cache           # bd history のキャッシュ（~/.cache/beadview）を使わない
+beadview --no-cache           # bd と gh のキャッシュ（既定 ~/.cache/beadview）を読み書きしない
 beadview --no-pr              # gh で PR の状態を引かない（オフラインのとき）
 ```
 

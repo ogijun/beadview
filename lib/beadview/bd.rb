@@ -30,10 +30,10 @@ module Beadview
     end
 
     # journal が無効なときは JSON でない注意書きが混ざるので、読めない行は捨てる。
-    # 失敗しても表示を止めるほどのことではないので空にする
+    # 失敗しても表示は止めない。空の一覧と区別できるよう nil を返す（キャッシュしないため）
     def events(repo_path)
       stdout, _stderr, ok = run(repo_path, "events", "tail")
-      return [] unless ok
+      return unless ok
 
       utf8(stdout).each_line.filter_map do |line|
         JSON.parse(line)
