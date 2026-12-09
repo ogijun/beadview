@@ -33,7 +33,7 @@ module Beadview
       tmp = "#{path}.#{Process.pid}.#{Thread.current.object_id}.tmp"
       File.write(tmp, JSON.generate(entries))
       File.rename(tmp, path)
-    rescue SystemCallError
+    rescue SystemCallError, JSON::JSONError # 不正なバイト列を含む結果は書けない
       nil
     end
   end

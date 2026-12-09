@@ -47,10 +47,11 @@ class BdTest < Minitest::Test
     assert events.all? { _1.key?("op") }
   end
 
-  def test_events_failure_returns_empty
+  # 空の一覧と区別できるように nil を返す（失敗をキャッシュしないため）
+  def test_events_failure_returns_nil
     runner, = recording_runner(stderr: "boom", success: false)
 
-    assert_equal [], Beadview::Bd.new(runner: runner).events("/r")
+    assert_nil Beadview::Bd.new(runner: runner).events("/r")
   end
 
   # ロケールが UTF-8 でないシェル（エージェントの Bash 等）では bd の出力が

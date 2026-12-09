@@ -52,7 +52,7 @@ module Beadview
       end
       prs, pr_error = pulls.value
       Snapshot.build(repo: repo, issues: issues, ready: ready, since_by_id: since_by_id,
-                     closers: Timeline.closers(events: events), now: now, days: days,
+                     closers: Timeline.closers(events: events || []), now: now, days: days,
                      prs: prs, pr_error: pr_error)
     rescue *REPO_ERRORS => e
       Snapshot.failed(repo: repo, message: e.message.lines.first.to_s.strip)

@@ -169,6 +169,14 @@ class CLITest < Minitest::Test
     assert_equal 2, gh.calls.size
   end
 
+  def test_failed_events_are_not_cached
+    bd = FakeBd.new(list: fixture_json("list_all.json"), history: fixture_json("history_d4g.json"), events: nil)
+    write_manifest("first")
+    2.times { run_cached("--no-pr", bd: bd) }
+
+    assert_equal 6, bd.snapshot_calls.size
+  end
+
   def test_no_cache_bypasses_reads_and_writes
     bd = fake_bd
     gh = FakeGh.new

@@ -18,11 +18,11 @@ module Beadview
 
       path = file_for(repo_path, "bd-")
       entry = fresh_entry(path, now, BD_TTL)
-      return entry["value"] if entry && entry["key"] == key
+      return entry["value"] if entry && entry["key"] == key && entry["value"].size == 3
 
       value = yield
-      # 読み取りの途中で DB が変わったら、複数時点の結果を保存しない。
-      save(path, { "at" => now.to_f, "key" => key, "value" => value }) if key == manifest_digest(repo_path)
+      # 一部が失敗した（nil）結果と、読み取りの途中で DB が変わった結果は保存しない
+      save(path, { "at" => now.to_f, "key" => key, "value" => value }) if !value.include?(nil) && key == manifest_digest(repo_path)
       value
     end
 
