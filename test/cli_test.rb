@@ -11,7 +11,7 @@ class CLITest < Minitest::Test
 
   # fixture を返す偽の bd。failing に入れたリポジトリ名では BdError を投げる
   class FakeBd
-    attr_reader :history_calls
+    attr_reader :history_calls, :snapshot_calls
 
     def initialize(list:, history:, events:, failing: [])
       @list = list
@@ -19,22 +19,30 @@ class CLITest < Minitest::Test
       @events = events
       @failing = failing
       @history_calls = Queue.new
+      @snapshot_calls = Queue.new
     end
 
     def list_all(path)
       raise Beadview::BdError, "database is locked" if @failing.include?(File.basename(path))
 
+      @snapshot_calls << :list
       @list
     end
 
-    def ready(_path) = [{}, {}]
+    def ready(_path)
+      @snapshot_calls << :ready
+      [{}, {}]
+    end
 
     def history(path, id)
       @history_calls << [path, id]
       @history
     end
 
-    def events(_path) = @events
+    def events(_path)
+      @snapshot_calls << :events
+      @events
+    end
   end
 
   def setup
@@ -85,6 +93,81 @@ class CLITest < Minitest::Test
   def bd_with_notes(id, notes)
     list = fixture_json("list_all.json").map { _1["id"] == id ? _1.merge("notes" => notes) : _1 }
     fake_bd.tap { |bd| bd.define_singleton_method(:list_all) { |_path| list } }
+  end
+
+  def run_cached(*argv, bd:, gh: FakeGh.new, now: NOW)
+    out = StringIO.new
+    dir = File.join(@root, "cache")
+    code = Beadview::CLI.run(["--repo", "a", *argv], bd: bd, gh: gh, repo_paths: @paths,
+                            cache: Beadview::HistoryCache.new(dir: dir),
+                            result_cache: Beadview::ResultCache.new(dir: dir), now: now, out: out)
+    assert_equal 0, code
+    out.string
+  end
+
+  def write_manifest(contents)
+    dir = File.join(@paths.first, ".beads/embeddeddolt/beads/.dolt/noms")
+    FileUtils.mkdir_p(dir)
+    File.write(File.join(dir, "manifest"), contents)
+  end
+
+  def test_missing_manifest_reads_bd_each_time
+    bd = fake_bd
+    2.times { run_cached("--no-pr", bd: bd) }
+
+    assert_equal %i[list ready events list ready events], Array.new(6) { bd.snapshot_calls.pop(true) }
+  end
+
+  def test_bd_cache_uses_manifest_contents
+    bd = fake_bd
+    write_manifest("first")
+    original = run_cached("--no-pr", bd: bd)
+    write_manifest("first")
+    assert_equal original, run_cached("--no-pr", bd: bd)
+    assert_equal 3, bd.snapshot_calls.size
+    assert_equal 2, bd.history_calls.size
+
+    write_manifest("second")
+    run_cached("--no-pr", bd: bd)
+    assert_equal 6, bd.snapshot_calls.size
+  end
+
+  def test_bd_cache_expires
+    bd = fake_bd
+    write_manifest("first")
+    run_cached("--no-pr", bd: bd)
+    run_cached("--no-pr", bd: bd, now: NOW + 599)
+    assert_equal 3, bd.snapshot_calls.size
+    run_cached("--no-pr", bd: bd, now: NOW + 600)
+    assert_equal 6, bd.snapshot_calls.size
+  end
+
+  def test_gh_cache_expires_and_preserves_pr_states
+    bd = bd_with_notes("tw-1", "PR #261")
+    gh = FakeGh.new(prs: { 261 => Beadview::PullRequest.new(number: 261, state: :merged) })
+    first = run_cached(bd: bd, gh: gh)
+    assert_match(/#261 merged/, first)
+    assert_equal first, run_cached(bd: bd, gh: gh)
+    run_cached(bd: bd, gh: gh, now: NOW + 299)
+    assert_equal 1, gh.calls.size
+    run_cached(bd: bd, gh: gh, now: NOW + 300)
+    assert_equal 2, gh.calls.size
+  end
+
+  def test_no_cache_bypasses_reads_and_writes
+    bd = fake_bd
+    gh = FakeGh.new
+    write_manifest("first")
+    cache_dir = File.join(@root, "cache")
+    run_cached("--no-cache", bd: bd, gh: gh)
+    refute_path_exists cache_dir
+    run_cached(bd: bd, gh: gh)
+    before = Dir.glob(File.join(cache_dir, "*.json")).to_h { [_1, File.binread(_1)] }
+    run_cached("--no-cache", bd: bd, gh: gh, now: NOW + 1)
+    assert_equal 9, bd.snapshot_calls.size
+    assert_equal 6, bd.history_calls.size
+    assert_equal 3, gh.calls.size
+    assert_equal before, Dir.glob(File.join(cache_dir, "*.json")).to_h { [_1, File.binread(_1)] }
   end
 
   def test_forgotten_close_is_flagged
@@ -169,8 +252,11 @@ class CLITest < Minitest::Test
       blocker = File.join(dir, "file")
       File.write(blocker, "")
       out = StringIO.new
-      Beadview::CLI.run([], bd: fake_bd, repo_paths: @paths, cache: Beadview::HistoryCache.new(dir: File.join(blocker, "sub")),
-                            now: NOW, out: out)
+      write_manifest("first")
+      cache_dir = File.join(blocker, "sub")
+      Beadview::CLI.run([], bd: fake_bd, gh: FakeGh.new, repo_paths: @paths,
+                            cache: Beadview::HistoryCache.new(dir: cache_dir),
+                            result_cache: Beadview::ResultCache.new(dir: cache_dir), now: NOW, out: out)
 
       refute_includes out.string, "読み込めなかったリポジトリ"
       assert_includes out.string, "日前から"

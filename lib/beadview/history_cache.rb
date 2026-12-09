@@ -1,22 +1,12 @@
 # frozen_string_literal: true
 
-require "digest"
-require "fileutils"
-require "json"
 require "time"
+require_relative "file_cache"
 
 module Beadview
   # bd history は1件0.25秒かかるので、bead の updated_at が変わったときだけ読み直す。
   # メモリには持たず、毎回ファイルを読み書きする（リポジトリごとに1ファイル）
-  class HistoryCache
-    def self.default_dir
-      File.join(File.expand_path(ENV.fetch("XDG_CACHE_HOME", "~/.cache")), "beadview")
-    end
-
-    def initialize(dir: self.class.default_dir)
-      @dir = dir
-    end
-
+  class HistoryCache < FileCache
     def since(repo_path:, id:, updated_at:)
       path = file_for(repo_path)
       entries = load(path)
@@ -34,27 +24,6 @@ module Beadview
     def NONE.since(repo_path:, id:, updated_at:) = yield
 
     private
-
-    def file_for(repo_path)
-      File.join(@dir, "#{Digest::SHA256.hexdigest(repo_path)[0, 16]}.json")
-    end
-
-    def load(path)
-      data = JSON.parse(File.read(path))
-      data.is_a?(Hash) ? data : {}
-    rescue SystemCallError, JSON::ParserError
-      {}
-    end
-
-    # 書けなくても表示は続ける（次回また bd history を読むだけ）
-    def save(path, entries)
-      FileUtils.mkdir_p(@dir)
-      tmp = "#{path}.#{Process.pid}.#{Thread.current.object_id}.tmp"
-      File.write(tmp, JSON.generate(entries))
-      File.rename(tmp, path)
-    rescue SystemCallError
-      nil
-    end
 
     def parse(value)
       value && Time.iso8601(value)
