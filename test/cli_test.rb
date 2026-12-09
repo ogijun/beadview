@@ -86,7 +86,8 @@ class CLITest < Minitest::Test
 
   def run_cli(argv = [], bd: fake_bd, gh: FakeGh.new)
     out = StringIO.new
-    code = Beadview::CLI.run(argv, bd: bd, gh: gh, repo_paths: @paths, cache: Beadview::HistoryCache::NONE, now: NOW, out: out)
+    code = Beadview::CLI.run(argv, bd: bd, gh: gh, repo_paths: @paths, cache: Beadview::HistoryCache::NONE,
+                             result_cache: Beadview::ResultCache::NONE, now: NOW, out: out)
     [code, out.string]
   end
 
@@ -260,7 +261,7 @@ class CLITest < Minitest::Test
     out = StringIO.new
     started = Time.now
     Beadview::CLI.run(["--repo", "a"], bd: fake_bd, gh: gh, gh_timeout: 0.1, repo_paths: @paths,
-                                       cache: Beadview::HistoryCache::NONE, now: NOW, out: out)
+                                       cache: Beadview::HistoryCache::NONE, result_cache: Beadview::ResultCache::NONE, now: NOW, out: out)
 
     assert_operator Time.now - started, :<, 2
     assert_match(/^a: gh が 0.1 秒で返りませんでした/, out.string)
@@ -368,7 +369,7 @@ class CLITest < Minitest::Test
   def test_missing_ghq_is_reported_without_backtrace
     missing = ->(_argv) { raise Errno::ENOENT, "ghq" }
     out = StringIO.new
-    code = Beadview::CLI.run([], bd: fake_bd, runner: missing, cache: Beadview::HistoryCache::NONE, now: NOW, out: out)
+    code = Beadview::CLI.run([], bd: fake_bd, runner: missing, cache: Beadview::HistoryCache::NONE, result_cache: Beadview::ResultCache::NONE, now: NOW, out: out)
 
     assert_equal 2, code
     assert_includes out.string, "ghq"
