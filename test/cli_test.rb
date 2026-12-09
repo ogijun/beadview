@@ -132,6 +132,21 @@ class CLITest < Minitest::Test
     assert_equal 6, bd.snapshot_calls.size
   end
 
+  # LANG が無い環境（cron やエージェントの非対話シェル）では外部エンコーディングが US-ASCII になる
+  def test_bd_cache_reads_japanese_without_utf8_locale
+    bd = fake_bd
+    write_manifest("first")
+    original = run_cached("--no-pr", bd: bd)
+    previous = Encoding.default_external
+    Encoding.default_external = Encoding::US_ASCII
+    begin
+      assert_equal original, run_cached("--no-pr", bd: bd)
+    ensure
+      Encoding.default_external = previous
+    end
+    assert_equal 3, bd.snapshot_calls.size
+  end
+
   def test_bd_cache_expires
     bd = fake_bd
     write_manifest("first")

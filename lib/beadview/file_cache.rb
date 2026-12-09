@@ -21,9 +21,9 @@ module Beadview
     end
 
     def load(path)
-      data = JSON.parse(File.read(path))
+      data = JSON.parse(File.read(path, encoding: Encoding::UTF_8))
       data.is_a?(Hash) ? data : {}
-    rescue SystemCallError, JSON::ParserError
+    rescue SystemCallError, JSON::ParserError, EncodingError
       {}
     end
 
