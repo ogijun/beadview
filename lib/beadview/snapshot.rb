@@ -24,11 +24,13 @@ module Beadview
 
     module_function
 
-    def build(repo:, issues:, ready:, since_by_id:, closers:, now:, days:, prs: {}, pr_error: nil)
+    # decisions: 決定（decision）も最近閉じたものに含めるか。決定は作業の記録ではないので既定で外す
+    def build(repo:, issues:, ready:, since_by_id:, closers:, now:, days:, prs: {}, pr_error: nil, decisions: false)
       RepoView.new(
         repo: repo,
         working: working(issues, since_by_id, prs),
-        closed: closed(issues, closers, prs, now - (days * DAY)),
+        closed: closed(decisions ? issues : issues.reject { _1["issue_type"] == "decision" }, closers, prs,
+                       now - (days * DAY)),
         awaiting: awaiting(issues, closers, prs),
         ready_count: ready.size,
         error: nil,
