@@ -34,6 +34,54 @@ class ReposTest < Minitest::Test
     end
   end
 
+  # git worktree は本体と同じ bead を見ているので、別のリポジトリとして数えない
+  def test_worktree_counts_as_its_main_repo
+    with_tree do |root|
+      main = File.join(root, "a")
+      worktree = add_worktree(root, "a-fix", gitdir: "#{main}/.git/worktrees/a-fix")
+      FileUtils.mkdir_p(File.join(main, ".beads"))
+      expected = [Beadview::Repo.new(name: "a", path: main)]
+
+      assert_equal expected, Beadview::Repos.from_paths(paths: [worktree, main])
+      assert_equal expected, Beadview::Repos.from_paths(paths: [worktree])
+    end
+  end
+
+  # git の worktree.useRelativePaths を有効にすると相対パスで書かれる
+  def test_worktree_with_relative_gitdir
+    with_tree do |root|
+      worktree = add_worktree(root, "a-fix", gitdir: "../a/.git/worktrees/a-fix")
+      FileUtils.mkdir_p(File.join(root, "a/.beads"))
+
+      assert_equal ["a"], Beadview::Repos.from_paths(paths: [worktree]).map(&:name)
+    end
+  end
+
+  def test_keeps_worktree_when_main_has_no_beads
+    with_tree do |root|
+      worktree = add_worktree(root, "a-fix", gitdir: "#{root}/a/.git/worktrees/a-fix")
+
+      assert_equal ["a-fix"], Beadview::Repos.from_paths(paths: [worktree]).map(&:name)
+    end
+  end
+
+  # submodule も .git はファイルだが、独立したリポジトリ
+  def test_keeps_submodule
+    with_tree do |root|
+      submodule = add_worktree(root, "sub", gitdir: "#{root}/a/.git/modules/sub")
+      FileUtils.mkdir_p(File.join(root, "a/.beads"))
+
+      assert_equal ["sub"], Beadview::Repos.from_paths(paths: [submodule]).map(&:name)
+    end
+  end
+
+  def add_worktree(root, name, gitdir:)
+    path = File.join(root, name)
+    FileUtils.mkdir_p(File.join(path, ".beads"))
+    File.write(File.join(path, ".git"), "gitdir: #{gitdir}\n")
+    path
+  end
+
   def test_ignores_beads_file_not_dir
     with_tree do |root|
       FileUtils.mkdir_p(File.join(root, "c"))
