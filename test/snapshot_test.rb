@@ -123,6 +123,16 @@ class SnapshotTest < Minitest::Test
     assert_nil stalled.first.idle_days
   end
 
+  def test_parent_with_an_unfinished_child_is_not_stalled
+    issues = [
+      { "id" => "epic", "status" => "open" },
+      { "id" => "done", "parent" => "epic", "status" => "closed" },
+      { "id" => "todo", "parent" => "epic", "status" => "open" }
+    ]
+
+    assert_empty build(issues: issues).stalled
+  end
+
   def test_working_carries_pr_states_and_flags_forgotten_close
     issues = [
       { "id" => "done", "title" => "t", "status" => "in_progress", "notes" => "PR #261 作成。#254 を置換" },
