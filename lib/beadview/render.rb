@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "set"
 require "time"
 
 module Beadview
@@ -19,7 +20,8 @@ module Beadview
       ok = views.reject(&:error)
       failed = views.select(&:error)
       sections = [
-        [heading("── 着手中 "), working_lines(ok, now)],
+        [heading("── 止まっているもの "), stalled_lines(ok)],
+        [heading("── 着手中（動いているもの）"), working_lines(ok, now)],
         ([heading("── マージ待ち（閉じたが PR が開いている）"), awaiting_lines(ok)] if pr),
         [heading("── 最近閉じたもの（#{days}日以内）"), closed_lines(ok, now)],
         [heading("── 着手できるもの "), ready_lines(ok)]
@@ -55,11 +57,24 @@ module Beadview
       label + ("─" * [HEADING_WIDTH - width(label), 0].max)
     end
 
+    def stalled_lines(views)
+      items = views.flat_map { |v| v.stalled.map { [v.repo.name, _1] } }
+      items.sort_by! { |_, item| item.last_activity&.to_r || Float::INFINITY }
+      rows = items.map do |name, item|
+        labels = { idle: "#{item.idle_days}日動きなし", maybe_unclosed: "閉じ忘れ?", children_closed: "子がすべて閉じている" }
+        reason = labels.values_at(*item.reasons).join(" · ")
+        [name, item.id, truncate(item.title.to_s, TITLE_WIDTH), item.assignee || "?",
+         "#{reason} #{prs_label(item.prs)}"]
+      end
+      table(rows)
+    end
+
     def working_lines(views, now)
       rows = views.flat_map do |v|
-        v.working.map do
+        stopped = v.stalled.to_set(&:id)
+        v.working.reject { stopped.include?(_1.id) }.map do
           [v.repo.name, _1.id, truncate(_1.title.to_s, TITLE_WIDTH), _1.assignee || "?", _1.since ? ago(_1.since, now) : "—",
-           [("閉じ忘れ?" if _1.stale?), prs_label(_1.prs)].compact.join(" ")]
+           prs_label(_1.prs)]
         end
       end
       table(rows)
@@ -130,6 +145,9 @@ module Beadview
         "error" => view.error,
         "ready_count" => view.ready_count,
         "pr_error" => view.pr_error,
+        "stalled" => view.stalled.map do |item|
+          item.to_h.merge(last_activity: item.last_activity&.iso8601, prs: prs_hash(item.prs))
+        end,
         "working" => view.working.map do
           { "id" => _1.id, "title" => _1.title, "assignee" => _1.assignee, "since" => _1.since&.iso8601,
             "prs" => prs_hash(_1.prs), "stale" => _1.stale? }

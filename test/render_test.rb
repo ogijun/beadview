@@ -41,10 +41,11 @@ class RenderTest < Minitest::Test
     assert_equal "3日前から", Beadview::Render.ago(NOW - (3 * 86_400), NOW)
   end
 
-  def test_text_has_three_headings_with_days
+  def test_text_starts_with_stalled_and_keeps_heading_width
     out = text([view])
 
-    assert_includes out, "── 着手中 "
+    assert out.start_with?("── 止まっているもの ")
+    assert_includes out, "── 着手中（動いているもの）"
     assert_includes out, "── 最近閉じたもの（3日以内）"
     assert_includes out, "── 着手できるもの "
     out.lines.grep(/\A── /).each { assert_equal 50, Beadview::Render.width(_1.chomp) }
@@ -92,17 +93,27 @@ class RenderTest < Minitest::Test
   def test_empty_section_shows_nashi
     out = text([view(ready_count: 0)])
 
-    assert_equal 3, out.scan("（なし）").size
+    assert_equal 4, out.scan("（なし）").size
   end
 
   def pr(number, state) = Beadview::PullRequest.new(number: number, state: state)
 
-  def test_working_row_ends_with_pr_states_and_flags_forgotten_close
-    out = text([view(working: [working("tw-1", prs: [pr(261, :merged), pr(254, :closed)]),
-                               working("tw-2", prs: [pr(247, :draft)])])])
+  def test_stalled_order_across_repos_with_unknown_activity_last
+    reserve = [
+      { "id" => "parent", "status" => "open", "title" => "親" },
+      { "id" => "child", "parent" => "parent", "status" => "closed" },
+      { "id" => "older", "status" => "in_progress", "title" => "#247", "updated_at" => "2026-10-01T00:00:00Z" }
+    ]
+    wiki = [{ "id" => "newer", "status" => "in_progress", "title" => "作業", "updated_at" => "2026-10-02T00:00:00Z" }]
+    views = { TW => wiki, RA => reserve }.map do |repo, issues|
+      Beadview::Snapshot.build(repo: repo, issues: issues, ready: [], since_by_id: {}, closers: {},
+                               now: NOW, days: 3, prs: { 247 => pr(247, :draft) })
+    end
+    rows = text(views).split("\n\n").first.lines.drop(1)
 
-    assert_match(/前から  閉じ忘れ\? #261 merged · #254 closed$/, out.lines.find { _1.include?("tw-1") }.chomp)
-    assert_match(/から  #247 draft$/, out.lines.find { _1.include?("tw-2") }.chomp)
+    assert_equal %w[older newer parent], rows.map { _1.split[1] }
+    assert_match(/\?\s+38日動きなし #247 draft$/, rows.first)
+    assert_match(/子がすべて閉じている$/, rows.last)
   end
 
   def test_awaiting_section_sits_between_working_and_closed
@@ -110,8 +121,8 @@ class RenderTest < Minitest::Test
     heads = out.lines.grep(/\A── /).map(&:chomp)
     row = out.lines.find { _1.include?("tw-9") }.chomp
 
-    assert_equal ["── 着手中 ", "── マージ待ち（閉じたが PR が開いている）", "── 最近閉じたもの（3日以内）"],
-                 heads.first(3).map { _1.sub(/─+\z/, "") }
+    assert_equal ["── 着手中（動いているもの）", "── マージ待ち（閉じたが PR が開いている）", "── 最近閉じたもの（3日以内）"],
+                 heads[1, 3].map { _1.sub(/─+\z/, "") }
     assert_match(/\Ateam_wiki\s+tw-9\s+t\s+#247 open$/, row, "片付いた PR は出さない")
   end
 
