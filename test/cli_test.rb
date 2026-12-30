@@ -234,6 +234,27 @@ class CLITest < Minitest::Test
     _, out = run_cli(["--repo", "a"], bd: bd_with_notes("tw-1", "PR #261 を作成。CI/マージ待ち"), gh: gh)
 
     assert_match(/tw-1.*閉じ忘れ\? #261 merged$/, out)
+    assert_includes out.split("\n\n").first, "tw-1"
+  end
+
+  def test_stalled_reasons_share_one_line_and_json_keeps_working
+    gh = FakeGh.new(prs: { 33 => Beadview::PullRequest.new(number: 33, state: :merged) })
+    bd = bd_with("tw-1", "notes" => "#33", "updated_at" => "2026-10-23T12:00:00Z")
+    _, out = run_cli(["--repo", "a"], bd: bd, gh: gh)
+    _, json = run_cli(["--repo", "a", "--json"], bd: bd, gh: gh)
+    repo = JSON.parse(json)["repos"].first
+
+    assert_equal 1, out.scan("tw-1").size
+    assert_match(/tw-1.*16日動きなし · 閉じ忘れ\? #33 merged$/, out.split("\n\n").first)
+    assert_equal %w[tw-1 tw-3], repo["working"].map { _1["id"] }
+    assert_equal true, repo["working"].first["stale"]
+    assert_equal [{ "id" => "tw-1", "title" => "資料一覧のフィルタを足す", "assignee" => "tominocle-codex",
+                    "status" => "in_progress", "last_activity" => "2026-10-23T12:00:00Z", "idle_days" => 16,
+                    "reasons" => %w[idle maybe_unclosed], "prs" => [{ "number" => 33, "state" => "merged" }] }],
+                 repo["stalled"]
+
+    _, offline = run_cli(["--repo", "a", "--no-pr"], bd: bd)
+    assert_match(/tw-1.*16日動きなし$/, offline.split("\n\n").first)
   end
 
   def test_gh_failure_keeps_the_rest
@@ -280,7 +301,7 @@ class CLITest < Minitest::Test
     code, out = run_cli
 
     assert_equal 0, code
-    assert_includes out, "── 着手中 "
+    assert_includes out, "── 着手中（動いているもの）"
     assert_includes out, "── 最近閉じたもの（3日以内）"
     assert_includes out, "a 2件 / b 2件"
     assert_equal 2, out.lines.count { _1.include?("資料一覧のフィルタを足す") }
