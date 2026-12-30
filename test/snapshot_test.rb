@@ -74,6 +74,55 @@ class SnapshotTest < Minitest::Test
 
   def pr(number, state) = Beadview::PullRequest.new(number: number, state: state)
 
+  def test_idle_starts_at_seven_full_days
+    issues = [
+      { "id" => "edge", "status" => "in_progress", "updated_at" => "2026-11-01T12:00:00Z" },
+      { "id" => "recent", "status" => "in_progress", "updated_at" => "2026-11-01T12:00:01Z" },
+      { "id" => "missing", "status" => "in_progress" },
+      { "id" => "bad", "status" => "in_progress", "updated_at" => "?" },
+      { "id" => "leaf", "status" => "open", "updated_at" => "2026-10-01T12:00:00Z" }
+    ]
+    stalled = build(issues: issues, days: 30).stalled
+
+    assert_equal ["edge"], stalled.map(&:id)
+    assert_equal 7, stalled.first.idle_days
+  end
+
+  def test_recent_grandchild_keeps_both_ancestors_active_even_in_a_cycle
+    issues = [
+      { "id" => "a", "parent" => "c", "status" => "in_progress", "updated_at" => "2026-10-01T12:00:00Z" },
+      { "id" => "b", "parent" => "a", "status" => "in_progress", "updated_at" => "2026-10-02T12:00:00Z" },
+      { "id" => "c", "parent" => "b", "status" => "open", "updated_at" => NOW.iso8601 }
+    ]
+
+    assert_empty build(issues: issues).stalled
+  end
+
+  def test_latest_known_descendant_time_counts_through_an_undated_child
+    issues = [
+      { "id" => "epic", "status" => "in_progress", "updated_at" => "2026-10-01T00:00:00Z" },
+      { "id" => "child", "parent" => "epic", "status" => "deferred" },
+      { "id" => "grandchild", "parent" => "child", "status" => "closed", "updated_at" => "2026-11-01T12:00:00Z" }
+    ]
+    assert_equal 7, build(issues: issues).stalled.fetch(0).idle_days
+
+    issues.last["updated_at"] = NOW.iso8601
+    assert_empty build(issues: issues).stalled
+  end
+
+  def test_only_open_and_in_progress_parents_with_all_direct_children_closed
+    issues = %w[open in_progress deferred].flat_map do |status|
+      [{ "id" => status, "status" => status }, { "id" => "#{status}-child", "parent" => status, "status" => "closed" }]
+    end
+    issues << { "id" => "leaf", "status" => "open" }
+    issues << { "id" => "grandchild", "parent" => "open-child", "status" => "open" }
+    stalled = build(issues: issues).stalled
+
+    assert_equal %w[in_progress open], stalled.map(&:id).sort
+    assert_nil stalled.first.last_activity
+    assert_nil stalled.first.idle_days
+  end
+
   def test_working_carries_pr_states_and_flags_forgotten_close
     issues = [
       { "id" => "done", "title" => "t", "status" => "in_progress", "notes" => "PR #261 作成。#254 を置換" },
